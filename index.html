@@ -1,0 +1,1416 @@
+<!DOCTYPE html>
+<html lang="ru" prefix="og: https://ogp.me/ns#">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Зимнее окно</title>
+<meta name="description" content="Тихое окошко, покрытое инеем. Можно просто провести пальцем по стеклу.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Зимнее окно ❄️">
+<meta property="og:description" content="Тихое окошко, покрытое инеем. Можно просто провести пальцем по стеклу.">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#c3d4e7">
+<meta name="format-detection" content="telephone=no">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    position: fixed; inset: 0;
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: #0d1532;
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  #stage {
+    position: fixed; left: 0; top: 0;
+    width: 100%; height: 100vh; height: 100dvh;
+    overflow: hidden;
+    touch-action: none;
+    overscroll-behavior: none;
+    isolation: isolate;
+    /* высота композиции «подоконник + кот»; пропорция 400:320 */
+    --scene-h: min(80vw, 46vh);
+  }
+  @supports (height: 1dvh) { #stage { --scene-h: min(80vw, 46dvh); } }
+
+  canvas {
+    position: absolute; left: 0; top: 0;
+    width: 100%; height: 100%;
+    display: block;
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none;
+  }
+  #bg    { z-index: 1; }
+  #frost { z-index: 10; }
+  #fx    { z-index: 11; pointer-events: none; }
+  /* пока скрипт не нарисовал иней, стекло закрыто сплошным фоном */
+  #frost.boot { background: linear-gradient(170deg, #d9e6f4, #a8bfd8); }
+
+  #scene {
+    position: absolute; z-index: 3;
+    left: 50%; bottom: 0;
+    height: var(--scene-h);
+    width: calc(var(--scene-h) * 1.25);
+    transform: translateX(-50%);
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  #phraseBox {
+    position: absolute; z-index: 4;
+    left: 0; right: 0;
+    top: calc(env(safe-area-inset-top, 0px) + min(84px, 17vh));
+    bottom: calc(var(--scene-h) * .93);
+    padding: 0 28px;
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: none;
+  }
+  #phrase {
+    max-width: 15em;
+    font: italic 400 clamp(19px, min(7.2vw, 5.4vh), 42px)/1.42 Georgia, "PT Serif", "Noto Serif", "Times New Roman", serif;
+    letter-spacing: .01em;
+    text-align: center;
+    text-wrap: balance;
+    color: #eef3ff;
+    text-shadow: 0 1px 3px rgba(8,14,40,.75), 0 0 18px rgba(170,200,255,.5), 0 0 46px rgba(150,180,255,.35);
+    transition: color 2.8s ease, text-shadow 2.8s ease;
+  }
+  #phrase.warm {
+    color: #ffeccb;
+    text-shadow: 0 1px 3px rgba(30,14,20,.7), 0 0 20px rgba(255,196,120,.65), 0 0 54px rgba(255,160,90,.5);
+  }
+
+  #hint {
+    position: absolute; z-index: 20;
+    left: 0; right: 0; top: 50%;
+    transform: translateY(-50%);
+    padding: 0 24px;
+    text-align: center;
+    font: italic 400 clamp(19px, 5.4vw, 27px)/1.4 Georgia, "PT Serif", "Noto Serif", "Times New Roman", serif;
+    color: #2f4a70;
+    text-shadow: 0 0 12px rgba(255,255,255,.95), 0 0 28px rgba(255,255,255,.8);
+    pointer-events: none;
+    transition: opacity 1.1s ease;
+    animation: hintBreath 5s ease-in-out infinite;
+  }
+  #hint.gone { opacity: 0; animation: none; }
+  @keyframes hintBreath { 0%,100% { opacity: 1; } 50% { opacity: .72; } }
+
+  #ui {
+    position: absolute; z-index: 20;
+    top: calc(env(safe-area-inset-top, 0px) + 14px);
+    right: calc(env(safe-area-inset-right, 0px) + 14px);
+    display: flex; gap: 10px;
+  }
+  #ui button {
+    width: 46px; height: 46px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,.5);
+    background: rgba(66,92,134,.34);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    box-shadow: 0 3px 14px rgba(20,34,70,.2);
+    font-size: 19px; line-height: 1;
+    color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: transform .25s ease, background .4s ease;
+  }
+  #ui button:active { transform: scale(.91); }
+  #ui button[aria-pressed="true"] { background: rgba(214,146,92,.5); }
+  #ui button:focus { outline: none; }
+  #ui button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+
+  /* ---------- живой кот ---------- */
+  #scene g, #scene path { transform-box: view-box; }
+  .breath      { transform-origin: 180px 260px; animation: breath 4.6s ease-in-out infinite; }
+  .headBreath  { animation: headBreath 4.6s ease-in-out .18s infinite; }
+  @keyframes breath     { 0%,100% { transform: scale(1,1); } 45% { transform: scale(1.01,1.028); } }
+  @keyframes headBreath { 0%,100% { transform: translateY(0); } 45% { transform: translateY(-1.7px); } }
+
+  .headTilt { transform-origin: 112px 222px; transition: transform .9s cubic-bezier(.4,0,.2,1); }
+  .happy .headTilt { transform: rotate(-3deg) translateY(-1.5px); }
+
+  .ear { transform-origin: 84px 152px; }
+  .ear.twitch { animation: twitch .62s ease-in-out; }
+  .happy .ear { animation: wiggle .95s ease-in-out infinite; }
+  @keyframes twitch { 0%,100% { transform: rotate(0); } 18% { transform: rotate(-11deg); } 38% { transform: rotate(3deg); } 58% { transform: rotate(-7deg); } 80% { transform: rotate(1deg); } }
+  @keyframes wiggle { 0%,100% { transform: rotate(0); } 30% { transform: rotate(-7deg); } 65% { transform: rotate(2.5deg); } }
+
+  .eyesOpen  { transform-origin: 112px 184px; transition: transform .16s ease-in-out, opacity .18s ease; }
+  .eyesHappy { opacity: 0; transition: opacity .22s ease; }
+  .blink .eyesOpen { transform: scaleY(.08); }
+  .happy .eyesOpen { transform: scaleY(.1); opacity: 0; }
+  .happy .eyesHappy { opacity: 1; }
+  .blush { opacity: .62; transition: opacity .8s ease; }
+  .happy .blush { opacity: 1; }
+
+  .warmRim { animation: rim 6.4s ease-in-out infinite; }
+  @keyframes rim { 0%,100% { opacity: .68; } 50% { opacity: 1; } }
+
+  .steam path { opacity: 0; animation: steam 6s ease-in-out infinite; }
+  .steam path:nth-child(2) { animation-delay: -2s; }
+  .steam path:nth-child(3) { animation-delay: -4s; }
+  @keyframes steam {
+    0%   { opacity: 0;   transform: translate(0, 12px); }
+    30%  { opacity: .85; }
+    65%  { opacity: .5; }
+    100% { opacity: 0;   transform: translate(5px, -24px); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #hint, .breath, .headBreath, .warmRim, .happy .ear { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <canvas id="bg" aria-hidden="true"></canvas>
+
+  <svg id="scene" viewBox="0 0 400 320" role="img" aria-label="Рыжий котик дремлет на пледе рядом с кружкой какао" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="sillTop" x1="0" y1="232" x2="0" y2="278" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#6d4a48"/><stop offset=".25" stop-color="#8f5f45"/><stop offset="1" stop-color="#b87f54"/>
+      </linearGradient>
+      <linearGradient id="sillFace" x1="0" y1="282" x2="0" y2="311" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#9a6540"/><stop offset="1" stop-color="#6a4130"/>
+      </linearGradient>
+      <pattern id="grain" width="420" height="46" y="232" patternUnits="userSpaceOnUse">
+        <g fill="none" stroke="#5d3826" stroke-width=".8" stroke-opacity=".38" stroke-linecap="round">
+          <path d="M0 7 C80 4 150 11 240 7 S370 5 420 7"/>
+          <path d="M0 16 C60 19 130 13 210 17 S340 20 420 16"/>
+          <path d="M0 27 C90 23 120 31 200 28 S350 24 420 27"/>
+          <path d="M0 38 C70 41 160 35 250 39 S380 37 420 38"/>
+          <path d="M296 21 c14 -4 32 -4 44 0 c-12 5 -30 5 -44 0z M306 21 c8 -2 17 -2 24 0"/>
+          <path d="M20 33 h40 M150 22 h34 M352 32 h38 M236 13 h28"/>
+        </g>
+      </pattern>
+      <pattern id="knit" width="9" height="7.6" patternUnits="userSpaceOnUse">
+        <rect width="9" height="7.6" fill="#8d3549"/>
+        <path d="M.5 .6 C1.6 -.4 3.4 1.8 4.3 5.4 C4.5 7.2 3.6 7.6 2.7 6.3 C1.6 4.6 .2 2.8 .5 .6Z" fill="#b9506380"/>
+        <path d="M.5 .6 C1.6 -.4 3.4 1.8 4.3 5.4 C4.5 7.2 3.6 7.6 2.7 6.3 C1.6 4.6 .2 2.8 .5 .6Z M8.5 .6 C7.4 -.4 5.6 1.8 4.7 5.4 C4.5 7.2 5.4 7.6 6.3 6.3 C7.4 4.6 8.8 2.8 8.5 .6Z" fill="#b84f62"/>
+      </pattern>
+      <pattern id="knitCream" width="9" height="7.6" patternUnits="userSpaceOnUse">
+        <rect width="9" height="7.6" fill="#c9a588"/>
+        <path d="M.5 .6 C1.6 -.4 3.4 1.8 4.3 5.4 C4.5 7.2 3.6 7.6 2.7 6.3 C1.6 4.6 .2 2.8 .5 .6Z M8.5 .6 C7.4 -.4 5.6 1.8 4.7 5.4 C4.5 7.2 5.4 7.6 6.3 6.3 C7.4 4.6 8.8 2.8 8.5 .6Z" fill="#f3dfc6"/>
+      </pattern>
+      <linearGradient id="blanketShade" x1="0" y1="232" x2="0" y2="306" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#2a1236" stop-opacity=".4"/><stop offset=".45" stop-color="#ffd9a8" stop-opacity=".1"/>
+        <stop offset=".6" stop-color="#ffe2b8" stop-opacity=".22"/><stop offset="1" stop-color="#2a0f24" stop-opacity=".52"/>
+      </linearGradient>
+
+      <radialGradient id="bodyFur" cx="172" cy="150" r="136" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#ffc189"/><stop offset=".45" stop-color="#f4a467"/><stop offset=".85" stop-color="#d9803f"/><stop offset="1" stop-color="#bb6433"/>
+      </radialGradient>
+      <radialGradient id="haunchFur" cx="238" cy="196" r="72" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#ffbf86"/><stop offset=".55" stop-color="#f2a062"/><stop offset="1" stop-color="#d67c3d"/>
+      </radialGradient>
+      <radialGradient id="headFur" cx="106" cy="156" r="78" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#ffcb97"/><stop offset=".55" stop-color="#f8ab6d"/><stop offset="1" stop-color="#de8646"/>
+      </radialGradient>
+      <linearGradient id="earFur" x1="66" y1="110" x2="86" y2="160" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#dd8445"/><stop offset="1" stop-color="#f8ab6d"/>
+      </linearGradient>
+      <linearGradient id="earIn" x1="70" y1="118" x2="84" y2="154" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#f3a29a"/><stop offset="1" stop-color="#ffd3c2"/>
+      </linearGradient>
+      <linearGradient id="tailFur" x1="0" y1="232" x2="0" y2="278" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#fdb87c"/><stop offset=".6" stop-color="#ee9a5b"/><stop offset="1" stop-color="#cf7539"/>
+      </linearGradient>
+      <linearGradient id="chestFur" x1="0" y1="212" x2="0" y2="258" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#e3bd9b"/><stop offset=".45" stop-color="#fff0da"/><stop offset="1" stop-color="#f3d9bd"/>
+      </linearGradient>
+      <linearGradient id="sock" x1="0" y1="240" x2="0" y2="266" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#fff6ea"/><stop offset="1" stop-color="#d9c6cb"/>
+      </linearGradient>
+      <radialGradient id="muzzle" cx="112" cy="196" r="34" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#fffaf0"/><stop offset=".75" stop-color="#fff0dc"/><stop offset="1" stop-color="#ffe3c6"/>
+      </radialGradient>
+      <radialGradient id="iris" cx=".5" cy=".72" r=".62">
+        <stop offset="0" stop-color="#ffd98a"/><stop offset=".6" stop-color="#d99a3c"/><stop offset="1" stop-color="#7d4c1e"/>
+      </radialGradient>
+      <radialGradient id="blushG"><stop offset="0" stop-color="#ff6b6b" stop-opacity=".95"/><stop offset="1" stop-color="#ff7f78" stop-opacity="0"/></radialGradient>
+      <radialGradient id="shadowG"><stop offset="0" stop-color="#1c0c1e" stop-opacity=".6"/><stop offset=".6" stop-color="#1c0c1e" stop-opacity=".32"/><stop offset="1" stop-color="#1c0c1e" stop-opacity="0"/></radialGradient>
+      <radialGradient id="furShade"><stop offset="0" stop-color="#8a3f22" stop-opacity=".55"/><stop offset=".55" stop-color="#8a3f22" stop-opacity=".34"/><stop offset="1" stop-color="#8a3f22" stop-opacity="0"/></radialGradient>
+      <linearGradient id="warmEdge" x1="60" y1="110" x2="230" y2="190" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#fff0b8"/><stop offset=".6" stop-color="#ffdb8e"/><stop offset="1" stop-color="#ffdb8e" stop-opacity="0"/>
+      </linearGradient>
+      <linearGradient id="coldEdge" x1="200" y1="140" x2="286" y2="190" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#8fb6ff" stop-opacity="0"/><stop offset="1" stop-color="#9cc0ff"/>
+      </linearGradient>
+      <linearGradient id="warmHead" x1="86" y1="134" x2="112" y2="186" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#fff0b8"/><stop offset=".5" stop-color="#ffdb8e" stop-opacity=".6"/><stop offset="1" stop-color="#ffdb8e" stop-opacity="0"/>
+      </linearGradient>
+      <linearGradient id="coldHead" x1="142" y1="0" x2="172" y2="0" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#8fb6ff" stop-opacity="0"/><stop offset="1" stop-color="#a9c8ff"/>
+      </linearGradient>
+
+      <linearGradient id="mugG" x1="304" y1="0" x2="374" y2="0" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#d8bfae"/><stop offset=".22" stop-color="#fff3e2"/><stop offset=".62" stop-color="#f3e0cd"/><stop offset=".9" stop-color="#b7a7b8"/><stop offset="1" stop-color="#a9b6dc"/>
+      </linearGradient>
+      <radialGradient id="cocoa" cx=".45" cy=".4" r=".6"><stop offset="0" stop-color="#9b6040"/><stop offset="1" stop-color="#5a3022"/></radialGradient>
+      <linearGradient id="steamG" x1="0" y1="196" x2="0" y2="130" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".35" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+      </linearGradient>
+
+      <filter id="soft" x="300" y="80" width="90" height="125" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="2.4"/></filter>
+      <path id="bodyShape" d="M84 250 C66 198 104 140 168 131 C234 122 284 164 285 214 C285 242 270 257 240 259 L108 260 C95 260 88 257 84 250Z"/>
+      <path id="headShape" d="M112 134 C135 134 152 143 160 160 C165 168 168 175 169 182 L174 186 L168 189 L171 196 L164 197 C160 205 152 212 143 216 C133 220 122 222 112 222 C102 222 91 220 81 216 C72 212 64 205 60 197 L53 196 L56 189 L50 186 L55 182 C56 175 59 168 64 160 C72 143 89 134 112 134Z"/>
+      <clipPath id="bodyClip"><use href="#bodyShape"/></clipPath>
+      <clipPath id="headClip"><use href="#headShape"/></clipPath>
+      <clipPath id="blanketClip"><path d="M30 250 C48 238 270 234 296 248 C305 256 303 268 300 277 C303 287 298 296 300 304 C280 308 262 300 240 304 C214 309 190 301 164 305 C138 309 116 301 92 305 C70 308 52 302 34 305 C36 295 30 288 32 277 C27 268 24 257 30 250Z"/></clipPath>
+    </defs>
+
+    <!-- подоконник: тянется далеко за края, поэтому заполняет любую ширину -->
+    <g id="sill">
+      <rect x="-3000" y="232" width="6400" height="47" fill="url(#sillTop)"/>
+      <rect x="-3000" y="232" width="6400" height="46" fill="url(#grain)"/>
+      <rect x="-3000" y="231" width="6400" height="2.2" fill="#9db9ec" fill-opacity=".55"/>
+      <rect x="-3000" y="277" width="6400" height="6" rx="2" fill="#d9a06c"/>
+      <rect x="-3000" y="277" width="6400" height="1.6" fill="#f3c792" fill-opacity=".8"/>
+      <rect x="-3000" y="283" width="6400" height="28" fill="url(#sillFace)"/>
+      <path d="M-3000 292 H3400 M-3000 302 H3400" stroke="#4e2e22" stroke-opacity=".28" stroke-width=".9"/>
+      <rect x="-3000" y="311" width="6400" height="60" fill="#33202e"/>
+      <rect x="-3000" y="311" width="6400" height="4" fill="#1d111d" fill-opacity=".55"/>
+    </g>
+
+    <!-- плед -->
+    <ellipse cx="166" cy="270" rx="166" ry="17" fill="url(#shadowG)"/>
+    <g stroke="#e8cdb0" stroke-width="2" stroke-linecap="round" id="fringe"></g>
+    <g clip-path="url(#blanketClip)">
+      <rect x="18" y="230" width="296" height="84" fill="url(#knit)"/>
+      <path d="M18 285 C80 281 130 289 180 285 S270 281 314 285 V292.6 C270 289 230 293 180 292.6 S80 289 18 292.6Z" fill="url(#knitCream)"/>
+      <path d="M18 296.4 C80 293 130 300 180 296.4 S270 293 314 296.4 V300 C270 297 230 303 180 300 S80 297 18 300Z" fill="url(#knitCream)"/>
+      <rect x="18" y="230" width="296" height="84" fill="url(#blanketShade)"/>
+      <g fill="none" stroke="#3d1028" stroke-opacity=".28" stroke-width="5" stroke-linecap="round">
+        <path d="M66 281 C64 290 68 298 66 306"/><path d="M128 281 C131 290 126 298 128 306"/>
+        <path d="M206 281 C203 290 208 298 205 306"/><path d="M264 281 C267 289 262 298 265 306"/>
+      </g>
+      <path d="M30 277 C90 273 240 273 302 277" fill="none" stroke="#ffd7b0" stroke-opacity=".35" stroke-width="2.4"/>
+    </g>
+
+    <!-- кот -->
+    <ellipse cx="176" cy="259" rx="124" ry="13" fill="url(#shadowG)"/>
+    <g id="cat">
+      <g class="breath">
+        <use href="#bodyShape" fill="url(#bodyFur)"/>
+        <g clip-path="url(#bodyClip)">
+          <g fill="#c9692f" fill-opacity=".62">
+            <path d="M158 126 C176 142 178 162 166 184 C164 164 158 146 146 132Z"/>
+            <path d="M186 124 C205 142 208 166 196 192 C194 168 187 146 173 126Z"/>
+            <path d="M214 126 C234 144 239 164 230 186 C225 166 217 146 201 128Z"/>
+            <path d="M242 138 C262 152 268 168 262 184 C256 170 246 154 230 141Z"/>
+          </g>
+          <ellipse cx="126" cy="206" rx="84" ry="72" fill="url(#furShade)"/>
+          <g fill="none" stroke="#ffdcae" stroke-opacity=".5" stroke-width="1.3" stroke-linecap="round">
+            <path d="M178 200 q4 5 3 10 M186 212 q3 5 1 9 M172 218 q4 4 3 9 M190 194 q4 4 4 8 M206 160 q4 3 5 7 M168 190 q4 3 4 7 M248 150 q4 2 6 6"/>
+          </g>
+          <use href="#bodyShape" fill="none" stroke="url(#warmEdge)" stroke-width="5" stroke-opacity=".75" class="warmRim"/>
+          <use href="#bodyShape" fill="none" stroke="url(#coldEdge)" stroke-width="7" stroke-opacity=".7"/>
+        </g>
+        <!-- бедро -->
+        <path d="M200 259 C184 224 204 184 242 184 C272 184 288 210 282 236 C277 254 258 260 236 260Z" fill="url(#haunchFur)"/>
+        <path d="M200 256 C186 222 206 185 242 184.500 C256 184 267 189 274 198" fill="none" stroke="#a9562a" stroke-opacity=".55" stroke-width="1.6" stroke-linecap="round"/>
+        <g fill="#c9692f" fill-opacity=".55">
+          <path d="M234 188 C248 196 252 208 246 222 C242 210 236 199 224 192Z"/>
+          <path d="M256 190 C269 200 272 212 266 226 C263 213 257 202 246 194Z"/>
+        </g>
+        <path d="M268 196 C284 210 286 226 278 244" fill="none" stroke="#a9c8ff" stroke-opacity=".55" stroke-width="3" stroke-linecap="round"/>
+        <g fill="none" stroke="#ffe0b6" stroke-opacity=".6" stroke-width="1.3" stroke-linecap="round"><path d="M212 214 q-3 5 -2 10 M220 204 q-4 4 -4 9 M222 226 q-3 5 -1 9 M232 216 q-3 4 -2 8"/></g>
+      </g>
+
+      <!-- хвост: контур пересчитывается в JS -->
+      <ellipse cx="226" cy="270" rx="66" ry="7" fill="url(#shadowG)"/>
+      <g id="tail">
+        <path id="tailBody" fill="url(#tailFur)" stroke="#a9562a" stroke-opacity=".5" stroke-width="1.3" stroke-linejoin="round"/>
+        <path id="tailBands" fill="#c9692f" fill-opacity=".62"/>
+        <path id="tailTip" fill="#fff1dc"/>
+        <path id="tailLight" fill="none" stroke="#ffe3ac" stroke-opacity=".6" stroke-width="2" stroke-linecap="round"/>
+      </g>
+
+      <!-- грудка и лапки -->
+      <path d="M80 212 C74 236 84 254 96 256 L101 251 L105 259 L111 253 L117 260 L121 252 L128 257 C142 252 150 234 144 210Z" fill="url(#chestFur)"/>
+      <g fill="none" stroke="#d3a57f" stroke-opacity=".7" stroke-width="1.3" stroke-linecap="round"><path d="M103 232 q2 6 6 8 M120 231 q-1 6 -5 9 M111 240 q1 5 3 7 M97 239 q2 4 4 6 M127 240 q-2 4 -4 5"/></g>
+      <g id="paws">
+        <path d="M68 226 C60 238 60 252 68 258 L100 258 C106 246 100 230 90 222Z" fill="#ee9b5c"/>
+        <path d="M156 226 C164 238 164 252 156 258 L124 258 C118 246 124 230 134 222Z" fill="#e79253"/>
+        <path d="M65 233 q9 -3 17 1 M63 240 q8 -3 15 0 M159 233 q-9 -3 -17 1 M161 240 q-8 -3 -15 0" fill="none" stroke="#c9692f" stroke-opacity=".6" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M62 250 C62 245 67 243 71 245 L75 242 L80 245 L85 241 L90 245 L95 243 C103 245 107 251 105 257 C103 264 95 267 84 267 C71 267 61 262 62 250Z" fill="url(#sock)"/>
+        <path d="M162 250 C162 245 157 243 153 245 L149 242 L144 245 L139 241 L134 245 L129 243 C121 245 117 251 119 257 C121 264 129 267 140 267 C153 267 163 262 162 250Z" fill="url(#sock)"/>
+        <path d="M77 257 q-1 5 1 8 M89 257 q1 5 0 8 M135 257 q-1 5 0 8 M147 257 q1 5 -1 8" fill="none" stroke="#b79aa0" stroke-width="1.5" stroke-linecap="round"/>
+      </g>
+
+      <!-- голова -->
+      <g class="headBreath"><g class="headTilt">
+        <ellipse cx="112" cy="219" rx="46" ry="13" fill="url(#furShade)"/>
+        <g>
+          <g transform="translate(10.500 19) scale(.875)"><g class="ear" id="earL">
+            <path d="M62 170 C55 148 53 124 59 112 C62 106 68 107 74 111 C87 120 98 131 106 143Z" fill="url(#earFur)"/>
+            <path d="M68 158 C62 142 61 128 64 119 C75 125 87 136 94 146Z" fill="url(#earIn)"/>
+            <path d="M74 160 C72 150 71 143 72 137 M80 156 C78 149 77 144 78 140 M86 152 C84 148 83 146 84 143" fill="none" stroke="#fff3e0" stroke-width="2.2" stroke-linecap="round" stroke-opacity=".9"/>
+            <path d="M57 150 C54 134 54 120 59 112 C62 106 68 107 74 111 C84 118 92 126 99 134" fill="none" stroke="#ffe6a6" stroke-width="2" stroke-linecap="round" class="warmRim"/>
+          </g></g>
+          <g transform="translate(213.500 19) scale(-.875 .875)"><g class="ear" id="earR">
+            <path d="M62 170 C55 148 53 124 59 112 C62 106 68 107 74 111 C87 120 98 131 106 143Z" fill="url(#earFur)"/>
+            <path d="M68 158 C62 142 61 128 64 119 C75 125 87 136 94 146Z" fill="url(#earIn)"/>
+            <path d="M74 160 C72 150 71 143 72 137 M80 156 C78 149 77 144 78 140 M86 152 C84 148 83 146 84 143" fill="none" stroke="#fff3e0" stroke-width="2.2" stroke-linecap="round" stroke-opacity=".9"/>
+            <path d="M57 150 C54 134 54 120 59 112" fill="none" stroke="#a9c8ff" stroke-width="2" stroke-linecap="round" stroke-opacity=".8"/>
+            <path d="M59 112 C62 106 68 107 74 111 C84 118 92 126 99 134" fill="none" stroke="#ffe6a6" stroke-width="1.8" stroke-linecap="round" class="warmRim"/>
+          </g></g>
+        </g>
+        <use href="#headShape" fill="url(#headFur)"/>
+        <g clip-path="url(#headClip)">
+          <g fill="#c9692f" fill-opacity=".68">
+            <path d="M107.500 131 C107 143 109 152 112 160 C115 152 117 143 116.500 131Z"/>
+            <path d="M91 133 C92 144 96 151 102 157 C102 149 101 140 100 131Z"/>
+            <path d="M133 133 C132 144 128 151 122 157 C122 149 123 140 124 131Z"/>
+            <path d="M48 176 C58 173 66 174 73 178 C65 181 57 181 49 182Z M50 190 C59 187 66 187 72 190 C65 194 59 194 52 196Z"/>
+            <path d="M176 176 C166 173 158 174 151 178 C159 181 167 181 175 182Z M174 190 C165 187 158 187 152 190 C159 194 165 194 172 196Z"/>
+          </g>
+          <path d="M112 160 C116 171 118 180 126 186 C142 190 145 206 134 216 C124 224 100 224 90 216 C79 206 82 190 98 186 C106 180 108 171 112 160Z" fill="url(#muzzle)"/>
+          <path d="M60 204 C76 224 148 224 164 204 L164 226 L60 226Z" fill="#b8623a" fill-opacity=".16"/>
+          <use href="#headShape" fill="none" stroke="url(#warmHead)" stroke-width="5" class="warmRim"/>
+          <use href="#headShape" fill="none" stroke="url(#coldHead)" stroke-width="5" stroke-opacity=".7"/>
+        </g>
+        <g class="blush"><ellipse cx="73" cy="200" rx="17" ry="11.500" fill="url(#blushG)"/><ellipse cx="151" cy="200" rx="17" ry="11.500" fill="url(#blushG)"/></g>
+
+        <g class="eyesOpen">
+          <g id="eyeL">
+            <ellipse cx="87" cy="183" rx="10.400" ry="10.600" fill="#4a2616"/>
+            <ellipse cx="87" cy="183.600" rx="8.900" ry="9.200" fill="url(#iris)"/>
+            <ellipse cx="87.500" cy="183.600" rx="6.200" ry="7.900" fill="#25120d"/>
+            <circle cx="90.400" cy="180.400" r="2.700" fill="#fff"/><circle cx="84.400" cy="187.600" r="1.400" fill="#ffe7b8"/>
+            <path d="M75 181 C78 170 96 169 99 180 C94 175.500 81 175.500 75 181Z" fill="#f3a568"/>
+            <path d="M75.500 182 C79 174.500 95 174.500 98.500 181" fill="none" stroke="#4a2616" stroke-width="2.200" stroke-linecap="round"/>
+          </g>
+          <g id="eyeR">
+            <ellipse cx="137" cy="183" rx="10.400" ry="10.600" fill="#4a2616"/>
+            <ellipse cx="137" cy="183.600" rx="8.900" ry="9.200" fill="url(#iris)"/>
+            <ellipse cx="136.500" cy="183.600" rx="6.200" ry="7.900" fill="#25120d"/>
+            <circle cx="139.600" cy="180.400" r="2.700" fill="#fff"/><circle cx="133.600" cy="187.600" r="1.400" fill="#ffe7b8"/>
+            <path d="M149 181 C146 170 128 169 125 180 C130 175.500 143 175.500 149 181Z" fill="#f0a063"/>
+            <path d="M148.500 182 C145 174.500 129 174.500 125.500 181" fill="none" stroke="#4a2616" stroke-width="2.200" stroke-linecap="round"/>
+          </g>
+        </g>
+        <g class="eyesHappy" fill="none" stroke="#4a2616" stroke-width="2.800" stroke-linecap="round">
+          <path d="M77 186.500 C80.500 177.500 93.500 177.500 97 186.500"/><path d="M127 186.500 C130.500 177.500 143.500 177.500 147 186.500"/>
+          <path d="M76.500 184.500 l-3 -1.800 M147.500 184.500 l3 -1.800" stroke-width="1.800"/>
+        </g>
+
+        <path d="M105.500 193.500 C107 190.800 117 190.800 118.500 193.500 C119.500 196 114.500 200.500 112 200.500 C109.500 200.500 104.500 196 105.500 193.500Z" fill="#ee7f86"/>
+        <path d="M108.500 193.600 C110 192.500 113 192.500 114.500 193.300" fill="none" stroke="#ffd0cf" stroke-width="1.300" stroke-linecap="round"/>
+        <path d="M112 200.500 V203.500 C111 210 101.500 210.500 99 204.500 M112 203.500 C113 210 122.500 210.500 125 204.500" fill="none" stroke="#7a3d2a" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/>
+        <g fill="#c98f6e"><circle cx="95" cy="200" r=".9"/><circle cx="91" cy="203.500" r=".9"/><circle cx="96.500" cy="205" r=".9"/><circle cx="129" cy="200" r=".9"/><circle cx="133" cy="203.500" r=".9"/><circle cx="127.500" cy="205" r=".9"/></g>
+        <g fill="none" stroke="#fff8ec" stroke-opacity=".88" stroke-width="1.050" stroke-linecap="round">
+          <path d="M92 199 C76 193 58 191 40 194"/><path d="M90 203.500 C74 201 56 202 39 208"/><path d="M93 207 C78 208 63 212 49 220"/>
+          <path d="M132 199 C148 193 166 191 184 194"/><path d="M134 203.500 C150 201 168 202 185 208"/><path d="M131 207 C146 208 161 212 175 220"/>
+        </g>
+      </g></g>
+    </g>
+
+    <!-- какао -->
+    <ellipse cx="342" cy="263" rx="50" ry="9" fill="url(#shadowG)"/>
+    <g id="mug">
+      <path d="M368 214 C392 208 396 246 364 246" fill="none" stroke="#a294aa" stroke-width="10" stroke-linecap="round"/>
+      <path d="M368 214 C392 208 396 246 364 246" fill="none" stroke="#efdccb" stroke-width="7" stroke-linecap="round"/>
+      <path d="M306 204 C306 236 308 254 318 261 C328 266 350 266 360 261 C370 254 372 236 372 204Z" fill="url(#mugG)"/>
+      <path d="M311 214 C311 236 313 248 319 256" fill="none" stroke="#fffaf0" stroke-opacity=".85" stroke-width="2.600" stroke-linecap="round"/>
+      <path d="M337 249 C325 241 321 234 323 227.500 C325 221 334 221 337 228 C340 221 349 221 351 227.500 C353 234 349 241 337 249Z" fill="#c4505f"/>
+      <path d="M327 229 C328 226 331 225.500 333 227" fill="none" stroke="#f3a5a3" stroke-width="1.700" stroke-linecap="round"/>
+      <ellipse cx="339" cy="204" rx="33" ry="9.500" fill="#fff6e8"/>
+      <ellipse cx="339" cy="204.600" rx="29" ry="7.300" fill="url(#cocoa)"/>
+      <g stroke="#d8b9ae" stroke-width=".7">
+        <path d="M316 200 q0 -3 4 -3.500 l8 -1 q4 0 4 3 l.5 5 q0 3 -4 3.500 l-8 .5 q-4 0 -4 -3Z" fill="#fff5ee"/>
+        <path d="M335 196 q1 -4 5 -3.500 l8 1.500 q4 1 3 4 l-1.500 5.500 q-1 3 -5 2 l-8 -2 q-3 -1 -2.500 -4Z" fill="#ffd9d8"/>
+        <path d="M349 200 q1 -2.500 4 -2 l6 1 q3 .5 2.500 3 l-1 4 q-1 2.500 -4 2 l-6 -1 q-3 -.5 -2.500 -3Z" fill="#fffaf4"/>
+        <path d="M327 206 q0 -2.500 3 -3 l6 -.3 q3 0 3 2.300 l.2 3 q0 2.500 -3 2.600 l-6 0 q-3 0 -3 -2Z" fill="#fffaf4"/>
+      </g>
+      <path d="M318 198.500 l10 -1.400 M338 195 l10 2 M352 200 l7 1.200" stroke="#fff" stroke-width="1.700" stroke-linecap="round"/>
+      <path d="M306.500 206 A33 9.500 0 0 0 371.500 206" fill="none" stroke="#fffdf6" stroke-width="2.200"/>
+    </g>
+    <g class="steam" filter="url(#soft)" fill="none" stroke="url(#steamG)" stroke-linecap="round">
+      <path d="M328 192 C318 178 338 168 328 152 C322 142 332 134 330 126" stroke-width="8"/>
+      <path d="M341 190 C351 176 331 166 343 150 C349 140 339 132 343 120" stroke-width="10"/>
+      <path d="M353 192 C345 180 363 170 354 156 C348 146 358 138 355 130" stroke-width="7"/>
+    </g>
+  </svg>
+
+  <div id="phraseBox"><p id="phrase"></p></div>
+
+  <canvas id="frost" class="boot" aria-label="Заиндевевшее стекло"></canvas>
+  <canvas id="fx" aria-hidden="true"></canvas>
+
+  <div id="hint"></div>
+  <div id="ui">
+    <button id="btnSound" type="button" aria-label="Включить звук" aria-pressed="false">🔇</button>
+    <button id="btnFreeze" type="button" aria-label="Заморозить окно снова">❄️</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ============ ТЕКСТЫ: меняйте здесь ============ */
+  const PHRASE = 'Можно просто выдохнуть. Всё лишнее подождёт до января.';
+  const HINT   = 'Проведи пальцем по стеклу ✨';
+  const WARM_AT = 0.45;   // доля очищенного стекла, после которой фраза теплеет
+  /* =============================================== */
+
+  const $ = id => document.getElementById(id);
+  const stage = $('stage'), scene = $('scene'), cat = $('cat');
+  const phrase = $('phrase'), hint = $('hint');
+  const btnSound = $('btnSound'), btnFreeze = $('btnFreeze');
+  const bg = $('bg'), frost = $('frost'), fx = $('fx');
+  const bgc = bg.getContext('2d'), frc = frost.getContext('2d'), fxc = fx.getContext('2d');
+  phrase.textContent = PHRASE;
+  hint.textContent = HINT;
+
+  const TAU = Math.PI * 2;
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  // генератор с зерном: после resize пейзаж и узоры остаются теми же
+  function seeded(s) {
+    return function () {
+      s = (s + 0x6D2B79F5) | 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function makeCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h));
+    return c;
+  }
+
+  /* ---------- состояние ---------- */
+  let W = 0, H = 0, dprReal = 0;
+  let dA = 1;                 // плотность анимируемых холстов (до 2: на них только мягкая графика)
+  let dF = 1;                 // плотность инея (до 3)
+  let sceneH = 0, sceneL = 0, sceneT = 0, U = 1;
+  let staticBg = null, frostArt = null;
+  let touched = false;        // стирали ли иней после последней заморозки
+  let freezing = null;
+  let mapDirty = false, mapTime = 0, cleared = 0;
+  let brushR = 40, brush = null;
+
+  /* ================= СПРАЙТЫ ================= */
+  function glowSprite(rgb, size, core) {
+    const c = makeCanvas(size, size), g = c.getContext('2d'), r = size / 2;
+    const gr = g.createRadialGradient(r, r, 0, r, r, r);
+    gr.addColorStop(0, 'rgba(' + rgb + ',' + core + ')');
+    gr.addColorStop(.25, 'rgba(' + rgb + ',' + core * .5 + ')');
+    gr.addColorStop(.6, 'rgba(' + rgb + ',' + core * .12 + ')');
+    gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+    g.fillStyle = gr; g.fillRect(0, 0, size, size);
+    return c;
+  }
+  function bokehSprite(rgb) {
+    const s = 96, c = makeCanvas(s, s), g = c.getContext('2d'), r = s / 2;
+    const gr = g.createRadialGradient(r, r, 0, r, r, r);
+    gr.addColorStop(0, 'rgba(' + rgb + ',.5)');
+    gr.addColorStop(.7, 'rgba(' + rgb + ',.6)');
+    gr.addColorStop(.86, 'rgba(' + rgb + ',.75)');
+    gr.addColorStop(1, 'rgba(' + rgb + ',0)');
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+    return c;
+  }
+  const BULBS = ['255,196,108', '255,170,96', '255,214,150', '255,140,128', '255,196,108', '150,208,200'];
+  const bulbGlow = BULBS.map(c => glowSprite(c, 128, .85));
+  const BOKEH = ['255,190,104', '255,158,92', '255,216,158', '240,132,140', '140,180,240'];
+  const bokehImg = BOKEH.map(bokehSprite);
+  const flakeImg = (function () {
+    const s = 32, c = makeCanvas(s, s), g = c.getContext('2d');
+    const gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.4, 'rgba(246,249,255,.85)'); gr.addColorStop(1, 'rgba(225,236,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+    return c;
+  })();
+  function heartSprite(c1, c2) {
+    const s = 72, c = makeCanvas(s, s), g = c.getContext('2d');
+    g.translate(36, 36);
+    g.beginPath();
+    g.moveTo(0, 22);
+    g.bezierCurveTo(-30, 3, -26, -20, -13, -20);
+    g.bezierCurveTo(-5, -20, 0, -14, 0, -9);
+    g.bezierCurveTo(0, -14, 5, -20, 13, -20);
+    g.bezierCurveTo(26, -20, 30, 3, 0, 22);
+    const gr = g.createLinearGradient(-10, -20, 12, 22);
+    gr.addColorStop(0, c1); gr.addColorStop(1, c2);
+    g.shadowColor = c1; g.shadowBlur = 12;
+    g.fillStyle = gr; g.fill();
+    g.shadowBlur = 0;
+    g.strokeStyle = 'rgba(255,255,255,.65)'; g.lineWidth = 3; g.lineCap = 'round';
+    g.beginPath(); g.arc(-12, -9, 6, Math.PI, Math.PI * 1.5); g.stroke();
+    return c;
+  }
+  function starSprite() {
+    const s = 72, c = makeCanvas(s, s), g = c.getContext('2d');
+    g.translate(36, 36);
+    g.beginPath();
+    for (let i = 0; i < 4; i++) {
+      const a = i * TAU / 4 - TAU / 4, b = a + TAU / 8;
+      if (i === 0) g.moveTo(Math.cos(a) * 24, Math.sin(a) * 24);
+      const n = a + TAU / 4;
+      g.quadraticCurveTo(Math.cos(b) * 5, Math.sin(b) * 5, Math.cos(n) * 24, Math.sin(n) * 24);
+    }
+    g.closePath();
+    g.shadowColor = '#ffdc96'; g.shadowBlur = 14; g.fillStyle = '#fff0c4'; g.fill();
+    return c;
+  }
+  const HEARTS = [heartSprite('#ffb3b0', '#f07f8d'), heartSprite('#ffd0b0', '#f79f7c'), heartSprite('#ffd6dc', '#f29bb0')];
+  const STAR = starSprite();
+  const dropImg = (function () {
+    const s = 64, c = makeCanvas(s, s), g = c.getContext('2d');
+    g.beginPath();
+    g.moveTo(32, 5);
+    g.bezierCurveTo(42, 14, 53, 26, 53, 39);
+    g.bezierCurveTo(53, 52, 44, 60, 32, 60);
+    g.bezierCurveTo(20, 60, 11, 52, 11, 39);
+    g.bezierCurveTo(11, 26, 22, 14, 32, 5);
+    const gr = g.createLinearGradient(0, 5, 0, 60);
+    gr.addColorStop(0, 'rgba(40,60,110,.34)'); gr.addColorStop(.55, 'rgba(170,200,240,.2)'); gr.addColorStop(1, 'rgba(240,248,255,.62)');
+    g.fillStyle = gr; g.fill();
+    g.strokeStyle = 'rgba(230,242,255,.42)'; g.lineWidth = 1.6; g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.92)';
+    g.beginPath(); g.ellipse(23, 31, 3.6, 6.4, .4, 0, TAU); g.fill();
+    return c;
+  })();
+
+  /* ================= СЛОЙ 1: ВЕЧЕР ЗА ОКНОМ ================= */
+  function drawHouse(g, R, x, base, w, h, tone) {
+    const wall = tone ? '#26335f' : '#1c2750', roofH = w * (.42 + R() * .16), ov = w * .12;
+    const top = base - h;
+    // труба
+    const cx = x + w * (R() < .5 ? .22 : .68), cw = w * .11;
+    g.fillStyle = '#18214a'; g.fillRect(cx, top - roofH * .86, cw, roofH * .8);
+    g.fillStyle = '#cfdcf4'; g.beginPath(); g.ellipse(cx + cw / 2, top - roofH * .86, cw * .75, cw * .34, 0, 0, TAU); g.fill();
+    // стены и крыша
+    const wg = g.createLinearGradient(0, top, 0, base);
+    wg.addColorStop(0, wall); wg.addColorStop(1, '#34427a');
+    g.fillStyle = wg; g.fillRect(x, top - 1, w, h + 1);
+    g.beginPath(); g.moveTo(x, top); g.lineTo(x + w / 2, top - roofH); g.lineTo(x + w, top); g.closePath(); g.fill();
+    // снежная шапка
+    const sg = g.createLinearGradient(x, top - roofH, x + w, top);
+    sg.addColorStop(0, '#e6eefc'); sg.addColorStop(.5, '#c3d2ef'); sg.addColorStop(1, '#8ba1d0');
+    g.fillStyle = sg;
+    const th = roofH * .3 + 2;
+    g.beginPath();
+    g.moveTo(x - ov, top + ov * .45);
+    g.quadraticCurveTo(x + w * .2, top - roofH * .66, x + w / 2, top - roofH - th * .45);
+    g.quadraticCurveTo(x + w * .8, top - roofH * .66, x + w + ov, top + ov * .45);
+    g.quadraticCurveTo(x + w + ov * .3, top + ov * .9 + 1, x + w * .92, top - roofH * .1 + th * .2);
+    g.quadraticCurveTo(x + w * .74, top - roofH * .28, x + w / 2, top - roofH + th);
+    g.quadraticCurveTo(x + w * .26, top - roofH * .28, x + w * .08, top - roofH * .1 + th * .2);
+    g.quadraticCurveTo(x - ov * .3, top + ov * .9 + 1, x - ov, top + ov * .45);
+    g.fill();
+    // окошки
+    const cols = w > 46 * U ? 3 : 2, rows = h > 40 * U ? 2 : 1, ww = w * .15, wh = ww * 1.25;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const lit = R() < .74;
+      const px = x + w * (c + 1) / (cols + 1) - ww / 2, py = top + h * (.16 + r * .4);
+      if (lit) {
+        const gl = g.createRadialGradient(px + ww / 2, py + wh / 2, 0, px + ww / 2, py + wh / 2, ww * 2.4);
+        gl.addColorStop(0, 'rgba(255,190,100,.5)'); gl.addColorStop(1, 'rgba(255,180,90,0)');
+        g.fillStyle = gl; g.fillRect(px - ww * 2, py - ww * 2, ww * 5, ww * 5.4);
+      }
+      g.fillStyle = lit ? '#ffd383' : '#151d42'; g.fillRect(px, py, ww, wh);
+      g.fillStyle = 'rgba(40,30,60,.65)';
+      g.fillRect(px + ww / 2 - .5, py, 1, wh); g.fillRect(px, py + wh * .45, ww, 1);
+      g.fillStyle = '#c9d7f1'; g.fillRect(px - 1, py + wh, ww + 2, 1.6);
+    }
+  }
+  function drawFir(g, R, x, base, h, dark, snow) {
+    const w = h * .52, tiers = 5;
+    g.fillStyle = '#1a1b33'; g.fillRect(x - h * .022, base - h * .1, h * .044, h * .12);
+    for (let i = 0; i < tiers; i++) {
+      const t = i / tiers;                              // снизу вверх
+      const yb = base - h * .07 - h * .76 * t, tw = w * (1 - t * .8) / 2, th = h * .33 * (1 - t * .3);
+      const jl = tw * (.94 + R() * .12), jr = tw * (.94 + R() * .12);
+      g.fillStyle = dark;
+      g.beginPath();
+      g.moveTo(x, yb - th);
+      g.quadraticCurveTo(x - jl * .32, yb - th * .32, x - jl, yb + h * .012);
+      for (let k = 1; k <= 6; k++) {
+        const px = lerp(x - jl, x + jr, k / 6);
+        g.quadraticCurveTo(px - (jl + jr) / 12, yb + h * (k % 2 ? .034 : .026), px, yb - (k < 6 ? h * .008 : -h * .012));
+      }
+      g.quadraticCurveTo(x + jr * .32, yb - th * .32, x, yb - th);
+      g.fill();
+      // снег на ветках
+      g.fillStyle = snow;
+      g.beginPath();
+      g.moveTo(x, yb - th * (i === tiers - 1 ? 1.04 : .72));
+      g.quadraticCurveTo(x - jl * .34, yb - th * .28, x - jl * .98, yb + h * .006);
+      g.quadraticCurveTo(x - jl * .6, yb - th * .06, x - jl * .42, yb - th * .16);
+      g.quadraticCurveTo(x - jl * .22, yb - th * .06, x - jl * .06, yb - th * .28);
+      g.quadraticCurveTo(x + jr * .16, yb - th * .1, x + jr * .34, yb - th * .2);
+      g.quadraticCurveTo(x + jr * .5, yb - th * .08, x + jr * .84, yb - h * .004);
+      g.quadraticCurveTo(x + jr * .3, yb - th * .34, x, yb - th * (i === tiers - 1 ? 1.04 : .72));
+      g.fill();
+    }
+  }
+  function buildStatic() {
+    staticBg = makeCanvas(W * dA, H * dA);
+    const g = staticBg.getContext('2d');
+    g.scale(dA, dA);
+    const R = seeded(20261231);
+    const sill = sceneT + 233 * U, base = sceneT + 168 * U;
+
+    const sky = g.createLinearGradient(0, 0, 0, sill);
+    sky.addColorStop(0, '#0a1130'); sky.addColorStop(.38, '#152149'); sky.addColorStop(.7, '#2c3a6d'); sky.addColorStop(.9, '#5a5688'); sky.addColorStop(1, '#8a6f8f');
+    g.fillStyle = sky; g.fillRect(0, 0, W, H);
+
+    for (let i = 0; i < W * H / 6500; i++) {
+      g.globalAlpha = .15 + R() * .5; g.fillStyle = '#e8efff';
+      g.beginPath(); g.arc(R() * W, R() * base * .72, .4 + R() * .8, 0, TAU); g.fill();
+    }
+    g.globalAlpha = 1;
+
+    const glow = g.createRadialGradient(W * .62, base, 0, W * .62, base, Math.max(W * .7, 220));
+    glow.addColorStop(0, 'rgba(255,176,120,.4)'); glow.addColorStop(.5, 'rgba(220,140,150,.14)'); glow.addColorStop(1, 'rgba(200,140,170,0)');
+    g.fillStyle = glow; g.fillRect(0, 0, W, sill);
+
+    // дальние холмы и лес
+    const hill = (y, amp, freq, ph, col) => {
+      g.fillStyle = col; g.beginPath(); g.moveTo(0, sill + 4);
+      for (let x = 0; x <= W + 8; x += 8) g.lineTo(x, y + Math.sin(x / U * freq + ph) * amp + Math.sin(x / U * freq * 2.3 + ph * 2) * amp * .35);
+      g.lineTo(W + 8, sill + 4); g.fill();
+    };
+    hill(base - 74 * U, 13 * U, .013, 1.2, '#3a4a80');
+    hill(base - 54 * U, 10 * U, .017, 3.4, '#33427a');
+    for (let x = -10 * U; x < W + 14 * U; x += (7 + R() * 8) * U) {
+      const h = (20 + R() * 20) * U, y = base - 42 * U + Math.sin(x / U * .017 + 3.4) * 8 * U;
+      g.fillStyle = 'rgba(33,45,90,.92)';
+      g.beginPath(); g.moveTo(x, y - h); g.lineTo(x - h * .24, y + 12 * U); g.lineTo(x + h * .24, y + 12 * U); g.fill();
+    }
+    hill(base - 28 * U, 5 * U, .021, .4, '#5468a4');
+
+    // два ряда домов
+    for (let x = -26 * U; x < W; ) {
+      const w = (30 + R() * 14) * U; drawHouse(g, R, x, base - 16 * U, w, (26 + R() * 20) * U, 1); x += w + (12 + R() * 34) * U;
+    }
+    hill(base - 8 * U, 4 * U, .024, 2.2, '#7088c2');
+    for (let x = -8 * U; x < W; ) {
+      const w = (40 + R() * 20) * U; drawHouse(g, R, x, base + 12 * U, w, (30 + R() * 24) * U, 0); x += w + (24 + R() * 44) * U;
+    }
+    // сугробы
+    const drift = g.createLinearGradient(0, base, 0, sill);
+    drift.addColorStop(0, '#a9bee6'); drift.addColorStop(.5, '#8199cd'); drift.addColorStop(1, '#5a70a8');
+    hill(base + 10 * U, 5 * U, .019, 5, drift);
+    // ёлочки поближе
+    const step = 118 * U;
+    for (let x = 8 * U; x < W + 30 * U; x += step * (.7 + R() * .6)) {
+      drawFir(g, R, x, base + (22 + R() * 16) * U, (92 + R() * 46) * U, '#182a4c', 'rgba(214,226,248,.92)');
+    }
+    drawFir(g, R, sceneL + 391 * U, base + 46 * U, 138 * U, '#14243f', 'rgba(224,234,252,.95)');
+    hill(base + 42 * U, 4 * U, .015, 1.8, drift);
+  }
+
+  let flakes = [], bokeh = [], bulbs = [], wires = [];
+  function buildDynamics() {
+    const R = seeded(77), n = clamp(Math.round(W * H / 3000), 80, 230);
+    flakes = [];
+    for (let i = 0; i < n; i++) {
+      const z = Math.pow(Math.random(), 1.9);           // 0 далеко, 1 близко
+      flakes.push({ x: Math.random(), y: Math.random(), z: z, r: lerp(1, 4.6, z), v: lerp(13, 46, z) * rnd(.85, 1.15), a: lerp(.42, .85, Math.random()), sw: rnd(5, 20) * (0.4 + z), sp: rnd(.25, .8), ph: rnd(0, TAU) });
+    }
+    flakes.sort((a, b) => a.z - b.z);
+    bokeh = [];
+    const base = sceneT + 168 * U, bn = clamp(Math.round(W / 17), 20, 64);
+    for (let i = 0; i < bn; i++) {
+      bokeh.push({ x: R() * W, y: base - (R() * .6 + R() * .4) * 116 * U + 6 * U, r: (3.5 + R() * R() * 14) * U, img: bokehImg[Math.floor(R() * bokehImg.length)], a: .3 + R() * .42, sp: .25 + R() * .8, ph: R() * TAU });
+    }
+    // гирлянда: провод провисает дугами
+    bulbs = []; wires = [];
+    const swags = Math.max(2, Math.round(W / 210)), sw = W / swags, sag = clamp(H * .05, 20, 44);
+    [[6, sag, 1, 0], [-4, sag * 1.75, .72, .5]].forEach(function (row, ri) {
+      const y0 = row[0], s = row[1], pts = [];
+      const f = x => { const u = ((x / sw + row[3]) % 1 + 1) % 1; return y0 + 4 * s * u * (1 - u); };
+      for (let x = -4; x <= W + 8; x += 6) pts.push([x, f(x)]);
+      wires.push(pts);
+      const gap = ri ? 41 : 29;
+      for (let x = ri ? 21 : 10, k = 0; x < W; x += gap, k++) {
+        const slope = (f(x + 1) - f(x - 1)) / 2;
+        bulbs.push({ x: x, y: f(x), a: -Math.atan(slope) * .4 + (R() - .5) * .3, k: row[2], c: (k * (ri ? 3 : 1) + ri) % BULBS.length, ph: R() * TAU, sp: .55 + R() * .35 });
+      }
+    });
+  }
+  function drawBg(t, dt) {
+    const g = bgc;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    g.drawImage(staticBg, 0, 0);
+    g.setTransform(dA, 0, 0, dA, 0, 0);
+
+    g.globalCompositeOperation = 'lighter';
+    for (const b of bokeh) {
+      g.globalAlpha = b.a * (.66 + .34 * Math.sin(t * b.sp + b.ph));
+      g.drawImage(b.img, b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+    }
+    g.globalCompositeOperation = 'source-over';
+
+    const wind = Math.sin(t * .13) * 7;
+    for (const f of flakes) {
+      f.y += f.v * dt / H; f.x += wind * (.4 + f.z) * dt / W;
+      if (f.y > 1.02) { f.y = -.02; f.x = Math.random(); }
+      if (f.x > 1.03) f.x = -.03; else if (f.x < -.03) f.x = 1.03;
+      const x = f.x * W + Math.sin(t * f.sp + f.ph) * f.sw;
+      g.globalAlpha = f.a;
+      g.drawImage(flakeImg, x - f.r, f.y * H - f.r, f.r * 2, f.r * 2);
+    }
+    g.globalAlpha = 1;
+
+    // тёплое «дыхание» света сверху
+    const breath = .5 + .5 * Math.sin(t * .98);
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = .15 + .1 * breath;
+    g.drawImage(bulbGlow[0], -W * .2, -H * .24, W * 1.4, H * .5);
+    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+
+    g.strokeStyle = '#3a4f49'; g.lineWidth = 1.7; g.lineJoin = 'round';
+    for (const p of wires) {
+      g.beginPath();
+      for (let i = 0; i < p.length; i++) i ? g.lineTo(p[i][0], p[i][1]) : g.moveTo(p[i][0], p[i][1]);
+      g.stroke();
+    }
+    for (const b of bulbs) {
+      const l = .62 + .38 * (.6 * breath + .4 * (.5 + .5 * Math.sin(t * b.sp + b.ph)));
+      const k = b.k;
+      g.save(); g.translate(b.x, b.y); g.rotate(b.a);
+      g.fillStyle = '#20302f'; g.fillRect(-2.2 * k, -1, 4.4 * k, 5 * k);
+      g.globalAlpha = .5 + .5 * l;
+      g.fillStyle = 'rgb(' + BULBS[b.c] + ')';
+      g.beginPath(); g.moveTo(-2.6 * k, 4 * k);
+      g.bezierCurveTo(-5.6 * k, 8 * k, -4 * k, 14 * k, 0, 16.5 * k);
+      g.bezierCurveTo(4 * k, 14 * k, 5.6 * k, 8 * k, 2.6 * k, 4 * k); g.fill();
+      g.fillStyle = 'rgba(255,250,228,.9)';
+      g.beginPath(); g.ellipse(0, 9.4 * k, 1.9 * k, 3.9 * k, 0, 0, TAU); g.fill();
+      g.restore();
+      g.globalCompositeOperation = 'lighter'; g.globalAlpha = l * .8;
+      const s = 33 * k * (.9 + .16 * l);
+      g.drawImage(bulbGlow[b.c], b.x - s, b.y + 9 * k - s, s * 2, s * 2);
+      g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    }
+  }
+
+  /* ================= СЛОЙ 10: ИНЕЙ ================= */
+  const grainTile = (function () {
+    const s = 160, c = makeCanvas(s, s), g = c.getContext('2d'), im = g.createImageData(s, s), R = seeded(5);
+    for (let i = 0; i < im.data.length; i += 4) {
+      const v = R(), white = v > .5;
+      im.data[i] = white ? 255 : 104; im.data[i + 1] = white ? 255 : 138; im.data[i + 2] = white ? 255 : 184;
+      im.data[i + 3] = R() < .03 ? 105 : Math.abs(v - .5) * 62;
+    }
+    g.putImageData(im, 0, 0);
+    return c;
+  })();
+
+  function growFern(paths, R, x, y, a, len, curl, depth) {
+    const st = depth === 2 ? 5.5 : depth === 1 ? 4 : 3.6;
+    const n = Math.max(3, Math.round(len / st)), p = paths[depth];
+    p.moveTo(x, y);
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
+      a += curl * (.35 + t * 1.5) / n;
+      x += Math.cos(a) * st; y += Math.sin(a) * st;
+      p.lineTo(x, y);
+      if (depth > 0 && t < .97) {
+        const L = len * (depth === 2 ? .4 : .34) * Math.pow(1 - t, .75) * Math.min(1, t * 5 + .25) * (.8 + R() * .4);
+        if (L > 3) {
+          growFern(paths, R, x, y, a + .92, L, -.75, depth - 1);
+          growFern(paths, R, x, y, a - .92, L, .75, depth - 1);
+        }
+      }
+    }
+  }
+
+  function buildFrostArt() {
+    frostArt = makeCanvas(W * dF, H * dF);
+    const g = frostArt.getContext('2d'), R = seeded(1225), m = Math.min(W, H);
+    g.scale(dF, dF);
+
+    // 1. непрозрачная основа. Всё, что ниже, рисуется поверх (source-over), поэтому alpha остаётся равной 1
+    const base = g.createLinearGradient(W * .15, 0, W * .85, H);
+    base.addColorStop(0, '#d9e6f4'); base.addColorStop(.5, '#c1d3e7'); base.addColorStop(1, '#a8bfd8');
+    g.fillStyle = base; g.fillRect(-2, -2, W + 4, H + 4);
+
+    // 2. неровная толщина льда
+    const blobs = clamp(Math.round(W * H / 9000), 26, 120);
+    for (let i = 0; i < blobs; i++) {
+      const x = R() * W, y = R() * H, r = m * (.12 + R() * .3), light = R() < .52;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, light ? 'rgba(244,250,255,.24)' : 'rgba(118,152,196,.19)');
+      gr.addColorStop(1, light ? 'rgba(244,250,255,0)' : 'rgba(118,152,196,0)');
+      g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+
+    // 3. кристаллики-грани
+    const shards = Math.min(9000, Math.round(W * H / 80));
+    for (let k = 0; k < 4; k++) {
+      g.fillStyle = ['rgba(255,255,255,.17)', 'rgba(255,255,255,.1)', 'rgba(96,134,184,.1)', 'rgba(150,184,222,.16)'][k];
+      g.beginPath();
+      for (let i = 0; i < shards / 4; i++) {
+        const x = R() * W, y = R() * H, r = 1.5 + R() * R() * 9, a = R() * TAU;
+        g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+        g.lineTo(x + Math.cos(a + 1.7 + R()) * r * .7, y + Math.sin(a + 1.7 + R()) * r * .7);
+        g.lineTo(x + Math.cos(a + 3.7 + R()) * r * .8, y + Math.sin(a + 3.7 + R()) * r * .8);
+        g.closePath();
+      }
+      g.fill();
+    }
+
+    // 4. зерно (плиткой в физических пикселях)
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0);
+    g.fillStyle = g.createPattern(grainTile, 'repeat');
+    g.fillRect(0, 0, frostArt.width, frostArt.height);
+    g.restore();
+
+    // 5. морозные папоротники по краям
+    const paths = [new Path2D(), new Path2D(), new Path2D()];
+    const fern = (x, y, a, len) => growFern(paths, R, x, y, a, len, (R() < .5 ? -1 : 1) * (.5 + R() * 1.1), 2);
+    const Lm = clamp(m, 300, 720), gap = clamp(Lm * .15, 52, 96);
+    const size = () => Lm * (.13 + R() * .2);
+    for (let x = gap * .5; x < W; x += gap * (.7 + R() * .6)) {
+      fern(x, H + 4, -Math.PI / 2 + (R() - .5) * 1.1, size() * 1.25);
+      fern(x + gap * .3, -4, Math.PI / 2 + (R() - .5) * 1.1, size() * .95);
+    }
+    for (let y = gap * .5; y < H; y += gap * (.7 + R() * .6)) {
+      fern(-4, y, (R() - .5) * 1.2, size());
+      fern(W + 4, y + gap * .3, Math.PI + (R() - .5) * 1.2, size());
+    }
+    fern(-3, H + 3, -.95, Lm * .5); fern(W + 3, H + 3, -Math.PI + .95, Lm * .46);
+    fern(-3, -3, .85, Lm * .4);     fern(W + 3, -3, Math.PI - .85, Lm * .36);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.save(); g.translate(.9, 1.2);
+    g.strokeStyle = 'rgba(74,112,166,.3)';
+    [.7, 1.1, 2].forEach((lw, i) => { g.lineWidth = lw; g.stroke(paths[i]); });
+    g.restore();
+    [['rgba(255,255,255,.55)', .6], ['rgba(255,255,255,.72)', .95], ['rgba(255,255,255,.88)', 1.7]].forEach((s, i) => {
+      g.strokeStyle = s[0]; g.lineWidth = s[1]; g.stroke(paths[i]);
+    });
+
+    // 6. белёсая кромка и мягкое светлое пятно под подсказкой
+    const e = m * .16;
+    [[0, 0, e, 0], [W, 0, W - e, 0], [0, 0, 0, e], [0, H, 0, H - e]].forEach(c => {
+      const gr = g.createLinearGradient(c[0], c[1], c[2], c[3]);
+      gr.addColorStop(0, 'rgba(250,253,255,.42)'); gr.addColorStop(1, 'rgba(250,253,255,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    });
+    g.save(); g.translate(W / 2, H / 2); g.scale(Math.min(W * .56, 330), 82);
+    const spot = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    spot.addColorStop(0, 'rgba(238,246,253,.72)'); spot.addColorStop(.6, 'rgba(232,242,251,.4)'); spot.addColorStop(1, 'rgba(228,239,250,0)');
+    g.fillStyle = spot; g.fillRect(-1, -1, 2, 2); g.restore();
+
+    // 7. блёстки
+    g.lineWidth = .8;
+    for (let i = 0; i < W * H / 3800; i++) {
+      const x = R() * W, y = R() * H, r = 1 + R() * 2.8;
+      g.strokeStyle = 'rgba(255,255,255,' + (.5 + R() * .5) + ')';
+      g.beginPath();
+      for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3 + x; g.moveTo(x - Math.cos(a) * r, y - Math.sin(a) * r); g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
+      g.stroke();
+    }
+  }
+
+  function paintFrostFull() {
+    frc.setTransform(1, 0, 0, 1, 0, 0);
+    frc.globalAlpha = 1; frc.globalCompositeOperation = 'source-over';
+    frc.drawImage(frostArt, 0, 0);
+  }
+
+  function buildBrush() {
+    brushR = clamp(Math.min(W, H) * .098, 32, 58);
+    const s = Math.ceil(brushR * 2 * dF);
+    brush = makeCanvas(s, s);
+    const g = brush.getContext('2d'), r = s / 2, gr = g.createRadialGradient(r, r, 0, r, r, r);
+    gr.addColorStop(0, 'rgba(0,0,0,.95)'); gr.addColorStop(.45, 'rgba(0,0,0,.7)'); gr.addColorStop(.75, 'rgba(0,0,0,.2)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, s, s);
+  }
+
+  function erase(x0, y0, x1, y1) {
+    if (freezing) return;
+    const d = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.ceil(d / (brushR * .2)));
+    frc.setTransform(dF, 0, 0, dF, 0, 0);
+    frc.globalAlpha = 1; frc.globalCompositeOperation = 'destination-out';
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, r = brushR * rnd(.93, 1.07);
+      frc.drawImage(brush, lerp(x0, x1, t) - r, lerp(y0, y1, t) - r, r * 2, r * 2);
+    }
+    frc.globalCompositeOperation = 'source-over';
+    touched = true; mapDirty = true;
+  }
+
+  // Карта прозрачности: уменьшенная копия инея (для процента очистки и капель)
+  const MW = 40, MH = 72;
+  const mapC = makeCanvas(MW, MH), mapG = mapC.getContext('2d', { willReadFrequently: true });
+  let mapA = new Uint8ClampedArray(MW * MH).fill(255);
+  function updateMap() {
+    mapDirty = false;
+    mapG.clearRect(0, 0, MW, MH);
+    mapG.drawImage(frost, 0, 0, MW, MH);
+    const d = mapG.getImageData(0, 0, MW, MH).data;
+    let s = 0;
+    for (let i = 0; i < mapA.length; i++) { mapA[i] = d[i * 4 + 3]; s += 255 - mapA[i]; }
+    cleared = s / (255 * mapA.length);
+    phrase.classList.toggle('warm', cleared > WARM_AT);
+  }
+  function resetMap() { mapA.fill(255); cleared = 0; mapDirty = false; phrase.classList.remove('warm'); }
+  function mapAt(x, y) {
+    return mapA[clamp(Math.floor(y / H * MH), 0, MH - 1) * MW + clamp(Math.floor(x / W * MW), 0, MW - 1)] / 255;
+  }
+  // Точный alpha инея вокруг точки (0 чисто, 1 лёд). Читаем через холст 4x4, чтобы не тормозить основной.
+  const probeC = makeCanvas(4, 4), probeG = probeC.getContext('2d', { willReadFrequently: true });
+  function frostAlpha(x, y, half) {
+    const px = clamp((x - half) * dF, 0, frost.width - 2), py = clamp((y - half) * dF, 0, frost.height - 2);
+    const s = Math.max(1, half * 2 * dF);
+    const sw = Math.min(s, frost.width - px), sh = Math.min(s, frost.height - py);
+    probeG.clearRect(0, 0, 4, 4);
+    probeG.drawImage(frost, px, py, sw, sh, 0, 0, 4, 4);
+    const d = probeG.getImageData(0, 0, 4, 4).data;
+    let a = 0;
+    for (let i = 3; i < 64; i += 4) a += d[i];
+    return a / (16 * 255);
+  }
+
+  /* ---------- заморозка: лёд нарастает от краёв к центру ---------- */
+  function startFreeze() {
+    if (freezing || !touched) return;
+    drops.length = 0; hearts.length = 0;
+    setHappy(false);
+    freezing = { t: 0, c: makeCanvas(frost.width, frost.height) };
+    phrase.classList.remove('warm');
+  }
+  function stepFreeze(dt) {
+    const f = freezing, c = f.c, g = c.getContext('2d');
+    f.t += dt / 2.1;
+    if (f.t >= 1) { finishFreeze(); return; }
+    const p = f.t * f.t * (3 - 2 * f.t);
+    const inner = .74 - p * 1.12;
+    g.globalCompositeOperation = 'source-over';
+    g.setTransform(c.width, 0, 0, c.height, 0, 0);
+    g.clearRect(0, 0, 1, 1);
+    const r0 = Math.max(0, inner), a0 = clamp(-inner / .34, 0, 1);
+    const gr = g.createRadialGradient(.5, .5, r0, .5, .5, Math.max(r0 + .06, inner + .4));
+    gr.addColorStop(0, 'rgba(0,0,0,' + a0 * .3 + ')'); gr.addColorStop(1, 'rgba(0,0,0,.34)');
+    g.fillStyle = gr; g.fillRect(0, 0, 1, 1);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'source-in';
+    g.drawImage(frostArt, 0, 0);
+    frc.setTransform(1, 0, 0, 1, 0, 0);
+    frc.globalAlpha = 1; frc.globalCompositeOperation = 'source-over';
+    frc.drawImage(c, 0, 0);
+  }
+  function finishFreeze() {
+    if (freezing) { freezing.c.width = freezing.c.height = 1; freezing = null; }
+    paintFrostFull();            // финальный полностью непрозрачный слой
+    touched = false;
+    resetMap();
+  }
+
+  /* ================= СЛОЙ 11: КАПЛИ, СЕРДЕЧКИ, БЛЕСК ================= */
+  const drops = [], hearts = [];
+  let nextDrop = 1.2, glints = [];
+  function buildGlints() {
+    glints = [];
+    const n = clamp(Math.round(W * H / 22000), 12, 40);
+    for (let i = 0; i < n; i++) glints.push({ x: rnd(.02, .98), y: rnd(.02, .98), ph: rnd(0, TAU), sp: rnd(.5, 1.2), r: rnd(3.5, 8) });
+  }
+  function spawnDrop() {
+    const maxY = sceneT + 200 * U;
+    for (let i = 0; i < 24; i++) {
+      const x = rnd(8, W - 8), y = rnd(H * .06, maxY);
+      if (mapAt(x, y) < .15) {
+        drops.push({ x: x, y: y, x0: x, r: 0, R: rnd(2.6, 5.4), v: 0, wait: rnd(.8, 2.6), hold: 0, ph: rnd(0, TAU), trail: [], a: 1, die: false });
+        return;
+      }
+    }
+  }
+  function stepFx(t, dt) {
+    const g = fxc;
+    g.setTransform(dA, 0, 0, dA, 0, 0);
+    g.clearRect(0, 0, W, H);
+
+    // живой блеск на уцелевшем инее
+    for (const s of glints) {
+      const k = Math.pow(Math.max(0, Math.sin(t * s.sp + s.ph)), 9);
+      if (k < .03) continue;
+      const x = s.x * W, y = s.y * H;
+      if (freezing || mapAt(x, y) < .92) continue;
+      const r = s.r * (.5 + k * .5);
+      g.globalAlpha = k * .9; g.strokeStyle = '#fff'; g.lineWidth = 1; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(x - r, y); g.lineTo(x + r, y); g.moveTo(x, y - r); g.lineTo(x, y + r); g.stroke();
+    }
+
+    // конденсат
+    if (!freezing && cleared > .015) {
+      nextDrop -= dt;
+      if (nextDrop <= 0) { if (drops.length < 16) spawnDrop(); nextDrop = rnd(.7, 2.1) / (.6 + cleared); }
+    }
+    const floor = sceneT + 229 * U;
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const d = drops[i];
+      if (d.r < d.R) d.r = Math.min(d.R, d.r + dt * 2.6);
+      if (d.wait > 0) d.wait -= dt;
+      else if (!d.die) {
+        d.hold -= dt;
+        if (d.hold < -rnd(1.2, 4)) d.hold = rnd(.2, .9);        // капля то замирает, то скользит
+        const target = d.hold > 0 ? 2 : 13 + d.R * 6.5;
+        d.v += (target - d.v) * Math.min(1, dt * 2.2);
+        d.y += d.v * dt;
+        d.x = d.x0 + Math.sin(d.y * .045 + d.ph) * 2.4;
+        const last = d.trail[d.trail.length - 1];
+        if (!last || d.y - last[1] > 4) { d.trail.push([d.x, d.y]); if (d.trail.length > 26) d.trail.shift(); }
+        if (d.y > floor || mapAt(d.x, d.y + d.r + 3) > .6) d.die = true;
+      }
+      if (d.die) { d.a -= dt * .9; if (d.a <= 0) { drops.splice(i, 1); continue; } }
+      const n = d.trail.length;
+      if (n > 1) {
+        const tg = g.createLinearGradient(0, d.trail[0][1], 0, d.y);
+        tg.addColorStop(0, 'rgba(220,234,255,0)'); tg.addColorStop(1, 'rgba(220,234,255,.3)');
+        g.globalAlpha = d.a; g.strokeStyle = tg; g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = d.r * .8;
+        g.beginPath(); g.moveTo(d.trail[0][0], d.trail[0][1]);
+        for (let k = 1; k < n; k++) g.lineTo(d.trail[k][0], d.trail[k][1]);
+        g.lineTo(d.x, d.y); g.stroke();
+      }
+      g.globalAlpha = d.a * .92;
+      const st = 1 + d.v * .006;
+      g.drawImage(dropImg, d.x - d.r * 1.5, d.y - d.r * 1.8 * st, d.r * 3, d.r * 3 * st);
+    }
+
+    for (let i = hearts.length - 1; i >= 0; i--) {
+      const h = hearts[i];
+      h.t += dt;
+      if (h.t < 0) continue;
+      const p = h.t / h.life;
+      if (p >= 1) { hearts.splice(i, 1); continue; }
+      const e = 1 - Math.pow(1 - p, 1.7);
+      const s = h.s * Math.min(1, p * 6) * (1 - p * .15);
+      g.globalAlpha = Math.min(1, p * 8) * (p > .5 ? (1 - p) * 2 : 1) * .94;
+      g.save();
+      g.translate(h.x + Math.sin(h.t * h.sp + h.ph) * h.sw, h.y - h.rise * e);
+      g.rotate(Math.sin(h.t * 1.5 + h.ph) * .24);
+      g.drawImage(h.img, -s, -s, s * 2, s * 2);
+      g.restore();
+    }
+    g.globalAlpha = 1;
+  }
+
+  /* ================= КОТ ================= */
+  const inEl = (x, y, cx, cy, rx, ry) => { const a = (x - cx) / rx, b = (y - cy) / ry; return a * a + b * b <= 1; };
+  function overCat(px, py) {
+    const x = (px - sceneL) / U, y = (py - sceneT) / U;
+    return inEl(x, y, 112, 172, 62, 62) || inEl(x, y, 188, 198, 98, 72) || inEl(x, y, 172, 254, 116, 19);
+  }
+  let happyTimer = 0, lastPet = -9;
+  function setHappy(on) {
+    cat.classList.toggle('happy', on);
+    clearTimeout(happyTimer);
+    if (on) happyTimer = setTimeout(() => cat.classList.remove('happy'), 2600);
+  }
+  function petCat(x, y) {
+    const now = performance.now() / 1000;
+    if (now - lastPet < .55) return;
+    lastPet = now;
+    setHappy(true);
+    if (hearts.length < 26) {
+      const n = 3 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) {
+        hearts.push({ x: x + rnd(-24, 24), y: y - rnd(4, 20), img: Math.random() < .24 ? STAR : pick(HEARTS), s: rnd(10, 17), rise: rnd(70, 135), life: rnd(1.9, 2.9), t: -i * .13, sw: rnd(5, 13), sp: rnd(1.4, 2.6), ph: rnd(0, TAU) });
+      }
+    }
+    sound.purr();
+  }
+  (function earLoop() {
+    setTimeout(function () {
+      if (!cat.classList.contains('happy')) {
+        const e = $(Math.random() < .5 ? 'earL' : 'earR');
+        e.classList.add('twitch');
+        setTimeout(() => e.classList.remove('twitch'), 700);
+      }
+      earLoop();
+    }, rnd(3500, 9000));
+  })();
+  (function blinkLoop() {
+    setTimeout(function () {
+      cat.classList.add('blink');
+      setTimeout(() => cat.classList.remove('blink'), rnd(150, 420));   // иногда медленное доверчивое моргание
+      blinkLoop();
+    }, rnd(2800, 6800));
+  })();
+
+  // хвост: кривая Безье с переменной толщиной, кончик мягко покачивается
+  const tailBody = $('tailBody'), tailBands = $('tailBands'), tailTip = $('tailTip'), tailLight = $('tailLight');
+  function drawTail(t) {
+    const s = Math.sin(t * .9) * .7 + Math.sin(t * .37 + 1) * .3, lift = Math.max(0, Math.sin(t * .23)) * 5;
+    const P = [[282, 218], [304, 268], [228, 282], [180 + s * 4, 256 - lift + s * 4.5]];
+    const N = 28, L = [], Q = [];
+    for (let i = 0; i <= N; i++) {
+      const u = i / N, v = 1 - u;
+      const b = [v * v * v, 3 * v * v * u, 3 * v * u * u, u * u * u], d = [-3 * v * v, 3 * v * v - 6 * v * u, 6 * v * u - 3 * u * u, 3 * u * u];
+      let x = 0, y = 0, dx = 0, dy = 0;
+      for (let k = 0; k < 4; k++) { x += P[k][0] * b[k]; y += P[k][1] * b[k]; dx += P[k][0] * d[k]; dy += P[k][1] * d[k]; }
+      const m = Math.hypot(dx, dy) || 1;
+      const w = 11.5 * Math.pow(Math.min(1, u * 2.7), .8) * (u > .8 ? Math.sqrt(Math.max(0, 1 - Math.pow((u - .8) / .2, 2))) : 1);
+      L.push([x - dy / m * w, y + dx / m * w]); Q.push([x + dy / m * w, y - dx / m * w]);
+    }
+    const f = p => p[0].toFixed(1) + ' ' + p[1].toFixed(1);
+    const strip = (a, b) => {
+      let o = 'M' + f(L[a]);
+      for (let i = a + 1; i <= b; i++) o += 'L' + f(L[i]);
+      for (let i = b; i >= a; i--) o += 'L' + f(Q[i]);
+      return o + 'Z';
+    };
+    tailBody.setAttribute('d', strip(0, N));
+    tailBands.setAttribute('d', strip(9, 11) + strip(14, 16) + strip(18, 20));
+    tailTip.setAttribute('d', strip(23, N));
+    let hl = '';
+    for (let i = 12; i <= 24; i++) hl += (hl ? 'L' : 'M') + ((Q[i][0] * .2 + L[i][0] * .8)).toFixed(1) + ' ' + ((Q[i][1] * .2 + L[i][1] * .8)).toFixed(1);
+    tailLight.setAttribute('d', hl);
+  }
+  (function fringe() {
+    let d = '';
+    for (let x = 38; x <= 297; x += 7) {
+      const y = 303 + Math.sin(x * .05) * 1.5;
+      d += '<path d="M' + x + ' ' + y.toFixed(1) + 'q' + (Math.sin(x) * 1.6).toFixed(1) + ' 5 ' + (Math.sin(x * 1.7) * 1.4).toFixed(1) + ' 9"/>';
+    }
+    $('fringe').innerHTML = d;
+  })();
+
+  /* ================= ЗВУК ================= */
+  const sound = (function () {
+    let ctx = null, master = null, wet = null, noise = null, on = false;
+    let nextNote = 0, step = 4, purrEnd = 0, offTimer = 0;
+    const SCALE = [261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25, 783.99];
+
+    function noiseBuffer(sec) {                 // коричневый шум с бесшовной петлёй
+      const sr = ctx.sampleRate, n = Math.floor(sr * sec), f = Math.floor(sr * .5), raw = new Float32Array(n + f);
+      let b = 0;
+      for (let i = 0; i < raw.length; i++) { b = (b + .02 * (Math.random() * 2 - 1)) / 1.02; raw[i] = b * 3.5; }
+      const buf = ctx.createBuffer(1, n, sr), o = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) {
+        if (i < f) { const k = i / f; o[i] = raw[i] * Math.sqrt(k) + raw[n + i] * Math.sqrt(1 - k); } else o[i] = raw[i];
+      }
+      return buf;
+    }
+    function init() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      ctx = new AC();
+      master = ctx.createGain(); master.gain.value = 0;
+      const comp = ctx.createDynamicsCompressor();
+      master.connect(comp); comp.connect(ctx.destination);
+      // мягкое эхо для калимбы
+      wet = ctx.createGain(); wet.gain.value = .3;
+      const dl = ctx.createDelay(1), fb = ctx.createGain(), lp = ctx.createBiquadFilter();
+      dl.delayTime.value = .33; fb.gain.value = .34; lp.type = 'lowpass'; lp.frequency.value = 1700;
+      wet.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(master);
+      // эмбиент
+      noise = noiseBuffer(6);
+      const src = ctx.createBufferSource(); src.buffer = noise; src.loop = true;
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 520; f.Q.value = .4;
+      const g = ctx.createGain(); g.gain.value = .11;
+      const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = .07; lg.gain.value = 190;
+      lfo.connect(lg); lg.connect(f.frequency); lfo.start();
+      src.connect(f); f.connect(g); g.connect(master); src.start();
+      return true;
+    }
+    function fade(v, sec) {
+      const t = ctx.currentTime;
+      master.gain.cancelScheduledValues(t);
+      master.gain.setValueAtTime(master.gain.value, t);
+      master.gain.linearRampToValueAtTime(v, t + sec);
+    }
+    function resume() { const p = ctx.resume && ctx.resume(); if (p && p.catch) p.catch(() => {}); }
+    return {
+      toggle: function () {
+        try {
+          if (!ctx && !init()) return false;
+          clearTimeout(offTimer);
+          on = !on;
+          if (on) { resume(); fade(.85, .9); }
+          else {
+            fade(0, .35);
+            offTimer = setTimeout(() => { try { if (!on) ctx.suspend(); } catch (e) {} }, 450);
+          }
+        } catch (e) { on = false; }
+        return on;
+      },
+      visibility: function (hidden) {
+        try { if (ctx && on) { if (hidden) ctx.suspend(); else resume(); } } catch (e) {}
+      },
+      noteDue: function () { return on && !!ctx && ctx.currentTime >= nextNote; },
+      note: function () {
+        try {
+          if (!on || !ctx || ctx.state !== 'running') return;
+          const t = ctx.currentTime + .01;
+          if (t < nextNote) return;
+          nextNote = t + rnd(.34, .8);
+          step = clamp(step + pick([-2, -1, -1, 1, 1, 2, 3, -3]), 0, SCALE.length - 1);
+          const f = SCALE[step], out = ctx.createGain(), vel = rnd(.1, .16);
+          out.connect(master); out.connect(wet);
+          [[1, 1, 1.9], [2.01, .16, .8], [5.42, .07, .16]].forEach(p => {
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = 'sine'; o.frequency.value = f * p[0];
+            g.gain.setValueAtTime(.0001, t);
+            g.gain.linearRampToValueAtTime(vel * p[1], t + .012);
+            g.gain.exponentialRampToValueAtTime(.0001, t + p[2]);
+            o.connect(g); g.connect(out); o.start(t); o.stop(t + p[2] + .05);
+          });
+          setTimeout(() => { try { out.disconnect(); } catch (e) {} }, 2300);
+        } catch (e) {}
+      },
+      purr: function () {
+        try {
+          if (!on || !ctx || ctx.state !== 'running') return;
+          const t = ctx.currentTime + .02;
+          if (t < purrEnd - .25) return;
+          const dur = 2.1; purrEnd = t + dur;
+          const src = ctx.createBufferSource(); src.buffer = noise; src.loop = true; src.playbackRate.value = 1.25;
+          const hum = ctx.createOscillator(); hum.type = 'triangle'; hum.frequency.value = 74;
+          const hg = ctx.createGain(); hg.gain.value = .11;
+          const bp = ctx.createBiquadFilter(); bp.type = 'lowpass'; bp.frequency.value = 480; bp.Q.value = .6;
+          const am = ctx.createGain(); am.gain.value = .5;
+          const trem = ctx.createOscillator(), tg = ctx.createGain(); trem.type = 'sine'; tg.gain.value = .5;
+          trem.frequency.setValueAtTime(25, t); trem.frequency.linearRampToValueAtTime(22, t + dur);
+          trem.connect(tg); tg.connect(am.gain);
+          const env = ctx.createGain();
+          env.gain.setValueAtTime(0, t);
+          env.gain.linearRampToValueAtTime(.62, t + .35);
+          env.gain.linearRampToValueAtTime(.3, t + 1.02);
+          env.gain.linearRampToValueAtTime(.54, t + 1.35);
+          env.gain.linearRampToValueAtTime(0, t + dur);
+          src.connect(bp); hum.connect(hg); hg.connect(bp); bp.connect(am); am.connect(env); env.connect(master);
+          [src, hum, trem].forEach(n => { n.start(t); n.stop(t + dur + .05); });
+          hum.onended = () => { try { env.disconnect(); } catch (e) {} };
+        } catch (e) {}
+      }
+    };
+  })();
+
+  /* ================= ВВОД ================= */
+  const pointers = new Map();
+  let hintGone = false;
+  function local(e) { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+
+  function touchAt(p, x, y, isDown) {
+    // проверяем лёд ДО стирания: иначе первое же касание считалось бы поглаживанием
+    if (!freezing) {
+      if (isDown) {
+        if (touched && overCat(x, y) && frostAlpha(x, y, 5) < .2) petCat(x, y);
+      } else {
+        p.dist += Math.hypot(x - p.x, y - p.y);
+        if (p.dist > 34 && touched && overCat(x, y)) {
+          p.dist = 0;
+          if (frostAlpha(x, y, brushR * .9) < .16) petCat(x, y);
+        }
+      }
+      if (sound.noteDue() && frostAlpha(x, y, brushR * .8) > .14) sound.note();
+    }
+    erase(p.x, p.y, x, y);
+    p.x = x; p.y = y;
+  }
+  frost.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    try { frost.setPointerCapture(e.pointerId); } catch (err) {}
+    if (!hintGone) { hintGone = true; hint.classList.add('gone'); }
+    const q = local(e), p = { x: q[0], y: q[1], dist: 0 };
+    pointers.set(e.pointerId, p);
+    touchAt(p, q[0], q[1], true);
+  });
+  frost.addEventListener('pointermove', function (e) {
+    const p = pointers.get(e.pointerId);
+    if (!p) return;
+    e.preventDefault();
+    const q = local(e);
+    touchAt(p, q[0], q[1], false);
+  });
+  const release = e => { pointers.delete(e.pointerId); };
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(n => frost.addEventListener(n, release));
+
+  // Telegram / iOS: не отдаём жесты встроенному браузеру
+  frost.addEventListener('touchstart', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  document.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  ['gesturestart', 'gesturechange', 'contextmenu', 'selectstart', 'dragstart'].forEach(n => document.addEventListener(n, e => e.preventDefault()));
+
+  btnSound.addEventListener('click', function () {
+    const on = sound.toggle();
+    btnSound.textContent = on ? '🔊' : '🔇';
+    btnSound.setAttribute('aria-pressed', String(on));
+    btnSound.setAttribute('aria-label', on ? 'Выключить звук' : 'Включить звук');
+  });
+  btnFreeze.addEventListener('click', startFreeze);
+  document.addEventListener('visibilitychange', () => sound.visibility(document.hidden));
+
+  /* ================= РАЗМЕРЫ ================= */
+  function layout() {
+    const w = stage.clientWidth, h = stage.clientHeight, d = window.devicePixelRatio || 1;
+    if (!w || !h || (w === W && h === H && d === dprReal)) return;
+    // сохраняем уже протёртые места
+    let old = null;
+    if (freezing) finishFreeze();
+    if (touched) { old = makeCanvas(frost.width, frost.height); old.getContext('2d').drawImage(frost, 0, 0); }
+
+    W = w; H = h; dprReal = d;
+    const px = W * H;
+    dA = Math.min(d, 2, Math.max(1, Math.sqrt(5e6 / px)));
+    dF = Math.min(d, 3, Math.max(1, Math.sqrt(9e6 / px)));
+    const sr = scene.getBoundingClientRect(), st = stage.getBoundingClientRect();
+    sceneH = sr.height; sceneL = sr.left - st.left; sceneT = sr.top - st.top; U = sceneH / 320;
+
+    [bg, fx].forEach(c => { c.width = Math.round(W * dA); c.height = Math.round(H * dA); });
+    frost.width = Math.round(W * dF); frost.height = Math.round(H * dF);
+    buildFrostArt(); buildBrush(); paintFrostFull();
+    if (old) {
+      frc.globalCompositeOperation = 'destination-in';
+      frc.drawImage(old, -2, -2, frost.width + 4, frost.height + 4);
+      frc.globalCompositeOperation = 'source-over';
+      old.width = old.height = 1;
+      updateMap();
+    }
+    frost.classList.remove('boot');
+    drops.length = 0;
+    buildStatic(); buildDynamics(); buildGlints();
+    drawBg(performance.now() / 1000, 0);
+  }
+  let rt = 0;
+  const onResize = () => { clearTimeout(rt); rt = setTimeout(layout, 140); };
+  window.addEventListener('resize', onResize);
+  window.addEventListener('orientationchange', onResize);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
+  // если система выгрузила холст из памяти, восстанавливаем цельный иней
+  frost.addEventListener('contextrestored', finishFreeze);
+
+  /* ================= ЦИКЛ ================= */
+  let prev = 0, tailT = 0;
+  function frame(ms) {
+    requestAnimationFrame(frame);
+    const t = ms / 1000, dt = Math.min(.05, Math.max(0, t - prev)); prev = t;
+    if (!W) { layout(); return; }
+    if (freezing) stepFreeze(dt);
+    if (touched) {                                  // под цельным инеем сцену не перерисовываем: бережём батарею
+      drawBg(t, dt);
+      if (t - tailT > .032) { tailT = t; drawTail(t); }
+    }
+    if (mapDirty && !freezing && t - mapTime > .22) { mapTime = t; updateMap(); }
+    stepFx(t, dt);
+  }
+  drawTail(0);
+  layout();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
